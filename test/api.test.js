@@ -208,3 +208,69 @@ test('delivery log records each channel', async () => {
   const channels = new Set(data.map((d) => d.channel));
   assert.ok(channels.has('in_app') && channels.has('whatsapp') && channels.has('push'));
 });
+
+test('user changes own email and password (current password required)', async () => {
+  const t = tokens.recruiter;
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { email: 'rec-new@test.com' } })).status, 403);
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { email: 'rec-new@test.com', current_password: 'wrong' } })).status, 403);
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { email: 'not-an-email', current_password: 'pw1234' } })).status, 400);
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { email: 'client@test.com', current_password: 'pw1234' } })).status, 409);
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { password: '123', current_password: 'pw1234' } })).status, 400);
+
+  const ok = await call('PUT', '/api/auth/me', { token: t, body: { email: ' Rec-New@Test.com ', password: 'newpw99', current_password: 'pw1234' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.email, 'rec-new@test.com');
+  assert.equal(await login('rec@test.com', 'pw1234'), undefined);
+  assert.ok(await login('rec-new@test.com', 'newpw99'));
+  // name/phone changes alone do not need the current password
+  assert.equal((await call('PUT', '/api/auth/me', { token: t, body: { name: 'Gulf Recruit' } })).status, 200);
+});
+
+test('forgot password: WhatsApp code resets the password once', async () => {
+  await ctx.notifier.flush();
+  const before = sent.whatsapp.length;
+  const unknown = await call('POST', '/api/auth/forgot', { body: { email: 'nobody@test.com' } });
+  const known = await call('POST', '/api/auth/forgot', { body: { email: 'EMP@test.com' } });
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(unknown.data, known.data, 'same answer whether or not the account exists');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent.whatsapp.length, before + 1);
+  const msg = sent.whatsapp.at(-1);
+  assert.equal(msg.phone, '971500000003');
+  const code = msg.text.match(/\b(\d{6})\b/)[1];
+
+  // asking again right away does not send another code
+  await call('POST', '/api/auth/forgot', { body: { email: 'emp@test.com' } });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(sent.whatsapp.length, before + 1);
+
+  const wrong = code === '000000' ? '111111' : '000000';
+  assert.equal((await call('POST', '/api/auth/reset', { body: { email: 'emp@test.com', code: wrong, password: 'fresh123' } })).status, 400);
+  assert.equal((await call('POST', '/api/auth/reset', { body: { email: 'emp@test.com', code, password: '12' } })).status, 400);
+  assert.equal((await call('POST', '/api/auth/reset', { body: { email: 'emp@test.com', code, password: 'fresh123' } })).status, 200);
+  assert.ok(await login('emp@test.com', 'fresh123'));
+  assert.equal((await call('POST', '/api/auth/reset', { body: { email: 'emp@test.com', code, password: 'again123' } })).status, 400, 'code is single-use');
+});
+
+test('reset code locks after too many wrong attempts', async () => {
+  ctx.db.prepare('DELETE FROM password_resets').run();
+  await call('POST', '/api/auth/forgot', { body: { email: 'client@test.com' } });
+  await new Promise((r) => setImmediate(r));
+  const code = sent.whatsapp.at(-1).text.match(/\b(\d{6})\b/)[1];
+  const wrong = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) await call('POST', '/api/auth/reset', { body: { email: 'client@test.com', code: wrong, password: 'x123456' } });
+  assert.equal((await call('POST', '/api/auth/reset', { body: { email: 'client@test.com', code, password: 'x123456' } })).status, 400);
+});
+
+test('admin changes a user email and sets a new password', async () => {
+  assert.equal((await call('PUT', `/api/users/${ids.client}`, { token: tokens.recruiter, body: { email: 'x@test.com' } })).status, 403);
+  assert.equal((await call('PUT', `/api/users/${ids.client}`, { token: tokens.admin, body: { email: 'bad' } })).status, 400);
+  assert.equal((await call('PUT', `/api/users/${ids.client}`, { token: tokens.admin, body: { email: 'emp@test.com' } })).status, 409);
+  const r = await call('PUT', `/api/users/${ids.client}`, { token: tokens.admin, body: { email: 'client2@test.com', password: 'byadmin1' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.email, 'client2@test.com');
+  assert.ok(await login('client2@test.com', 'byadmin1'));
+
+  const me = (await call('GET', '/api/auth/me', { token: tokens.admin })).data;
+  assert.equal((await call('PUT', `/api/users/${me.id}`, { token: tokens.admin, body: { active: false } })).status, 400);
+});

@@ -3,16 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recruitment Portal</title>
+  <meta name="theme-color" content="#1b488b">
+  <title>PRIME · Recruitment Portal</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header id="topbar" hidden>
-    <div class="brand">Recruitment Portal</div>
+    <a class="brand" href="#/"><img src="logo.png" alt="PRIME"><span>Recruitment<br>Portal</span></a>
     <nav id="nav"></nav>
     <div class="right">
       <button id="bell" class="bell" title="Notifications">🔔<span id="badge" hidden></span></button>
-      <span id="who"></span>
+      <a id="who" href="#/profile" title="My profile"></a>
       <button id="logout" class="link">Log out</button>
     </div>
   </header>
