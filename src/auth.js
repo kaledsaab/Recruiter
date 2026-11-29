@@ -60,4 +60,12 @@ function authMiddleware(ctx) {
 const requireRole = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'Forbidden' });
 
-module.exports = { hashPassword, verifyPassword, signToken, verifyToken, authMiddleware, requireRole };
+const MIN_PASSWORD_LENGTH = 6;
+const normalizeEmail = (email) => String(email ?? '').toLowerCase().trim();
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+const isValidPassword = (pw) => typeof pw === 'string' && pw.length >= MIN_PASSWORD_LENGTH;
+
+module.exports = {
+  hashPassword, verifyPassword, signToken, verifyToken, authMiddleware, requireRole,
+  MIN_PASSWORD_LENGTH, normalizeEmail, isValidEmail, isValidPassword,
+};

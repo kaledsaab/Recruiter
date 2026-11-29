@@ -101,6 +101,17 @@ CREATE TABLE IF NOT EXISTS device_tokens (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- One-time password reset codes (stored hashed; short-lived)
+CREATE TABLE IF NOT EXISTS password_resets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_app_client ON applications(client_id);
 CREATE INDEX IF NOT EXISTS idx_app_recruiter ON applications(recruiter_id);
 CREATE INDEX IF NOT EXISTS idx_app_candidate ON applications(candidate_user_id);

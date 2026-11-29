@@ -14,6 +14,9 @@ application through a configurable set of tracking steps, with automatic notific
 | Step 1 … Step 8 → Arrival | Seeded by default. **Admins can rename, add, remove and reorder steps** at any time (`Steps` page). |
 | Recruiting company logs in and uploads documents | Recruiters upload documents per application/step (PDF, images, Word, max 15 MB) and their own company documents. |
 | Notifications to app & WhatsApp on status change | Every status change, new document or new application notifies all concerned parties (candidate, client, recruiter — except the person who made the change) by in-app/live, mobile push (Firebase) and WhatsApp (Meta Cloud API). |
+| Change email / password | *My profile*: users change their sign-in email and password (current password required). Admins can change any account's email and set a new password from the *Users* page. |
+| Forgot password | *Forgot password?* on the sign-in page sends a 6-digit code (valid 15 min, max 5 tries, single use) to the account's WhatsApp number. |
+| Branding | PRIME logo and navy/gold colour scheme (`public/logo.png`, `public/styles.css`). |
 | Automatic communication & follow-up | A scheduler checks applications stuck in a step longer than the step's *follow-up days* (or the default) and reminds the recruiter (action needed) and informs the client & candidate. Repeats every period until the status changes. |
 
 ### Roles
@@ -47,6 +50,17 @@ Run the tests:
 npm test
 ```
 
+## Locked out? Reset a password on the server
+
+If nobody can sign in (for example the admin forgot the password and WhatsApp is not configured yet), run on the server:
+
+```bash
+npm run reset-password -- admin@example.com            # prints a new random password
+npm run reset-password -- admin@example.com 'MyNewPass1' # or set one yourself
+```
+
+It works while the portal is running. If the email is wrong it lists the existing accounts.
+
 ## Notifications setup
 
 Without credentials, WhatsApp and push messages are **written to the server console** so you can
@@ -72,10 +86,13 @@ All endpoints except login and track need `Authorization: Bearer <token>`.
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/login` | all | Get a token |
-| GET/PUT | `/api/auth/me` | all | Profile, WhatsApp number, notification preferences |
+| GET/PUT | `/api/auth/me` | all | Profile, email, password (`current_password` required for email/password), WhatsApp number, notification preferences |
+| POST | `/api/auth/forgot` `{email}` | public | Send a reset code by WhatsApp |
+| POST | `/api/auth/reset` `{email, code, password}` | public | Set a new password with the code |
 | POST | `/api/auth/devices` | all | Register mobile push token |
 | GET | `/api/track?reference=&passport=` | public | Status lookup |
 | GET/POST | `/api/users` | admin, recruiter | List / create accounts |
+| PUT | `/api/users/:id` | admin | Edit an account (name, email, phone, company, role, active, new password) |
 | GET | `/api/stages` | all | Active steps in order |
 | POST/PUT/DELETE | `/api/stages[/:id]`, PUT `/api/stages/reorder` | admin | Configure steps |
 | GET | `/api/applications[?q=&stage_id=]`, `/api/applications/summary` | all (scoped) | List / counts per step |
@@ -102,6 +119,7 @@ src/
   followup.js          automatic follow-up reminders
   notifications/       notifier + WhatsApp + push channels
   routes/              REST endpoints
-public/                web portal (no build step)
+public/                web portal (no build step), logo & icons
+scripts/               reset-password.js (emergency password reset)
 test/                  API tests (node:test)
 ```
