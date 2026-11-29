@@ -40,10 +40,70 @@ function navLinks() {
   return links.map(([h, t]) => `<a href="${h}" class="${location.hash === h || (h === '#/' && (location.hash === '' || location.hash === '#/')) ? 'active' : ''}">${t}</a>`).join('');
 }
 
+/* Phone navigation: bottom tab bar + "More" sheet */
+const ICONS = {
+  home: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><path d="M16 4.5a3 3 0 0 1 0 6M17.5 14c1.9.6 3.1 2.3 3.5 5"/>',
+  bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1-3.8 4-5.8 7.5-5.8s6.5 2 7.5 5.8"/>',
+  doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+  steps: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8M11 6h9M11 18h9M11 12h9"/>',
+  log: '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
+  out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+};
+const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+function isActive(h) {
+  const cur = (location.hash || '#/').split('?')[0];
+  if (h === '#/') return cur === '#/' || cur === '#' || cur.startsWith('#/applications/');
+  return cur === h;
+}
+
+function tabbarHtml() {
+  const r = state.user.role;
+  const staff = r === 'admin' || r === 'recruiter';
+  const tab = (h, ic, label, extra = '') => `<a href="${h}" class="tab ${isActive(h) ? 'active' : ''}" ${extra}>${icon(ic)}<span>${label}</span></a>`;
+  return [
+    tab('#/', 'home', 'Applications'),
+    staff ? tab('#/users', 'users', r === 'admin' ? 'Users' : 'People') : tab('#/profile', 'user', 'Profile'),
+    staff ? `<a href="#/new" class="tab tab-new ${isActive('#/new') ? 'active' : ''}" aria-label="New application"><span class="fab">${icon('plus')}</span><span>New</span></a>` : '',
+    `<button type="button" class="tab" id="tab-bell">${icon('bell')}<span>Alerts</span><i id="tab-badge" class="tab-badge" hidden></i></button>`,
+    `<button type="button" class="tab ${['#/company-docs', '#/stages', '#/deliveries', '#/profile'].some(isActive) && staff ? 'active' : ''}" id="tab-more">${icon('more')}<span>More</span></button>`,
+  ].join('');
+}
+
+function openSheet(html) {
+  $('#sheet').innerHTML = `<div class="sheet-handle"></div>${html}`;
+  $('#sheet').hidden = false; $('#sheet-backdrop').hidden = false;
+  document.body.classList.add('sheet-open');
+}
+function closeSheet() {
+  $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
+  document.body.classList.remove('sheet-open');
+}
+
+function openMore() {
+  const r = state.user.role;
+  const items = [['#/profile', 'user', 'My profile']];
+  if (r === 'admin' || r === 'recruiter') items.push(['#/company-docs', 'doc', 'Company documents']);
+  if (r === 'admin') items.push(['#/stages', 'steps', 'Tracking steps'], ['#/deliveries', 'log', 'Notification log']);
+  openSheet(`
+    <div class="sheet-user">${icon('user')}<div><b>${esc(state.user.name)}</b><small>${esc(state.user.email || '')} · ${ROLE_LABEL[state.user.role]}</small></div></div>
+    <div class="sheet-list">
+      ${items.map(([h, ic, t]) => `<a href="${h}" class="sheet-item">${icon(ic)}<span>${t}</span>${icon('chevron', 'chev')}</a>`).join('')}
+      <button type="button" class="sheet-item danger" id="sheet-logout">${icon('out')}<span>Log out</span></button>
+    </div>`);
+  $('#sheet-logout').onclick = () => { closeSheet(); logout(); };
+  document.querySelectorAll('#sheet a').forEach((a) => a.addEventListener('click', closeSheet));
+}
+
 async function refreshBadge() {
   if (!state.token) return;
   const { unread } = await api('/notifications?unread=1');
-  const b = $('#badge'); b.hidden = !unread; b.textContent = unread;
+  for (const b of [$('#badge'), $('#tab-badge')]) { if (b) { b.hidden = !unread; b.textContent = unread > 99 ? '99+' : unread; } }
 }
 
 function startStream() {
@@ -57,16 +117,20 @@ function startStream() {
   });
 }
 
+const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
+
 async function openNotifications() {
+  const phone = isPhone();
   const panel = $('#notif-panel');
-  if (!panel.hidden) { panel.hidden = true; return; }
+  if (!phone && !panel.hidden) { panel.hidden = true; return; }
   const { items } = await api('/notifications');
-  panel.innerHTML = `<div class="row" style="padding:10px 14px;justify-content:space-between"><b>Notifications</b><button class="link" id="markall">Mark all read</button></div>` +
+  const html = `<div class="row" style="padding:10px 14px;justify-content:space-between;align-items:center"><b>Notifications</b><button class="link" id="markall">Mark all read</button></div>` +
     (items.map((n) => `<div class="n ${n.read_at ? '' : 'unread'}" data-app="${n.application_id || ''}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${fmtDate(n.created_at)}</small></div>`).join('') || '<div class="n muted">No notifications yet</div>');
-  panel.hidden = false;
-  $('#markall', panel).onclick = async () => { await api('/notifications/read', { method: 'POST', body: {} }); panel.hidden = true; refreshBadge(); };
-  panel.querySelectorAll('.n[data-app]').forEach((el) => el.addEventListener('click', () => {
-    if (el.dataset.app) { location.hash = `#/applications/${el.dataset.app}`; panel.hidden = true; }
+  const box = phone ? (openSheet(`<div class="sheet-notifs">${html}</div>`), $('#sheet')) : ((panel.innerHTML = html), (panel.hidden = false), panel);
+  const close = () => (phone ? closeSheet() : (panel.hidden = true));
+  $('#markall', box).onclick = async () => { await api('/notifications/read', { method: 'POST', body: {} }); close(); refreshBadge(); };
+  box.querySelectorAll('.n[data-app]').forEach((el) => el.addEventListener('click', () => {
+    if (el.dataset.app) { location.hash = `#/applications/${el.dataset.app}`; close(); }
   }));
   await api('/notifications/read', { method: 'POST', body: {} }); refreshBadge();
 }
@@ -174,19 +238,42 @@ async function viewApplications(params) {
     api('/applications/summary'),
     api(`/applications?${new URLSearchParams({ ...(q && { q }), ...(stageId && { stage_id: stageId }) })}`),
   ]);
+  const pct = (a) => (a.step_count ? Math.round(((a.current_stage_final ? a.step_index : a.step_index - 1) / a.step_count) * 100) : 0);
+  const total = summary.reduce((n, s) => n + s.count, 0);
+  const staff = ['admin', 'recruiter'].includes(state.user.role);
   $('#view').innerHTML = `
-    <h1>Applications</h1>
-    <div class="stats" style="margin-bottom:18px">${summary.map((s) => `<div class="stat ${String(s.id) === stageId ? 'sel' : ''}" data-stage="${s.id}"><b>${s.count}</b><span>${esc(s.name)}</span></div>`).join('')}</div>
-    <div class="card">
-      <form id="search" class="row" style="margin-bottom:12px"><div style="flex:1"><input name="q" value="${esc(q)}" placeholder="Search name, reference, profession, nationality, passport…"></div><button>Search</button>${q || stageId ? '<a class="btn secondary" href="#/" style="background:var(--primary-weak);color:var(--primary)">Clear</a>' : ''}</form>
-      <table><thead><tr><th>Reference</th><th>Name</th><th>Profession</th><th>Nationality</th><th>Client</th><th>Current step</th><th>Progress</th></tr></thead>
+    <div class="page-head"><h1>Applications</h1>${staff ? '<a class="btn desktop-only" href="#/new">+ New application</a>' : ''}</div>
+    <div class="stats" style="margin-bottom:18px">
+      <div class="stat stat-all ${!stageId ? 'sel' : ''}" data-stage=""><b>${total}</b><span>All</span></div>
+      ${summary.map((s) => `<div class="stat ${String(s.id) === stageId ? 'sel' : ''}" data-stage="${s.id}"><b>${s.count}</b><span>${esc(s.name)}</span></div>`).join('')}</div>
+    <div class="card list-card">
+      <form id="search" class="search-row"><input name="q" type="search" value="${esc(q)}" placeholder="Search name, reference, passport…" aria-label="Search applications"><button aria-label="Search">Search</button>${q || stageId ? '<a class="btn secondary" href="#/">Clear</a>' : ''}</form>
+      <p class="list-count muted">${apps.length} application${apps.length === 1 ? '' : 's'}${stageId ? ` in <b>${esc(summary.find((s) => String(s.id) === stageId)?.name || '')}</b>` : ''}${q ? ` matching “${esc(q)}”` : ''}</p>
+      <div class="desktop-only table-wrap"><table><thead><tr><th>Reference</th><th>Name</th><th>Profession</th><th>Nationality</th><th>Client</th><th>Current step</th><th>Progress</th></tr></thead>
       <tbody>${apps.map((a) => `<tr class="click" data-id="${a.id}"><td>${esc(a.reference)}</td><td>${esc(a.candidate_name)}</td><td>${esc(a.profession)}</td><td>${esc(a.nationality)}</td><td>${esc(a.client_company || a.client_name || '-')}</td>
         <td><span class="pill ${a.current_stage_final ? 'ok' : ''}">${esc(a.current_stage_name || '-')}</span></td>
-        <td><div class="bar"><i style="width:${a.step_count ? Math.round(((a.current_stage_final ? a.step_index : a.step_index - 1) / a.step_count) * 100) : 0}%"></i></div><small class="muted">${a.step_index}/${a.step_count}</small></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No applications found</td></tr>'}</tbody></table>
+        <td><div class="bar"><i style="width:${pct(a)}%"></i></div><small class="muted">${a.step_index}/${a.step_count}</small></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No applications found</td></tr>'}</tbody></table></div>
+      <div class="app-cards phone-only">${apps.map((a) => `
+        <a class="app-card" href="#/applications/${a.id}">
+          <div class="app-card-top"><div class="avatar">${esc(initials(a.candidate_name))}</div>
+            <div class="app-card-main"><b>${esc(a.candidate_name)}</b><small>${esc(a.profession)} · ${esc(a.nationality)}</small></div>
+            ${icon('chevron', 'chev')}</div>
+          <div class="app-card-meta"><span class="pill ${a.current_stage_final ? 'ok' : ''}">${esc(a.current_stage_name || '-')}</span><small class="muted">${esc(a.client_company || a.client_name || '')}</small></div>
+          <div class="app-card-progress"><div class="bar"><i style="width:${pct(a)}%"></i></div><small>${a.step_index}/${a.step_count}</small></div>
+          <small class="ref">${esc(a.reference)}</small>
+        </a>`).join('') || '<div class="empty">No applications found</div>'}</div>
     </div>`;
   $('#search').onsubmit = (e) => { e.preventDefault(); const v = formData(e.target).q; location.hash = `#/?${new URLSearchParams({ ...(v && { q: v }), ...(stageId && { stage: stageId }) })}`; };
-  document.querySelectorAll('.stat').forEach((el) => (el.onclick = () => { location.hash = el.dataset.stage === stageId ? '#/' : `#/?stage=${el.dataset.stage}`; }));
+  document.querySelectorAll('.stat').forEach((el) => (el.onclick = () => {
+    const s = el.dataset.stage;
+    location.hash = !s || s === stageId ? `#/${q ? `?q=${encodeURIComponent(q)}` : ''}` : `#/?${new URLSearchParams({ stage: s, ...(q && { q }) })}`;
+  }));
+  if (isPhone()) { const sel = $('.stat.sel'); if (sel) sel.parentElement.scrollLeft = sel.offsetLeft - sel.parentElement.offsetLeft - 14; }
   document.querySelectorAll('tr.click').forEach((el) => (el.onclick = () => (location.hash = `#/applications/${el.dataset.id}`)));
+}
+
+function initials(name) {
+  return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 }
 
 async function download(docId, name) {
@@ -202,14 +289,21 @@ async function viewApplication(id) {
   const canEdit = ['admin', 'recruiter'].includes(state.user.role);
   const stageOptions = a.progress.steps.map((s) => `<option value="${s.id}" ${s.id === a.current_stage_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   $('#view').innerHTML = `
-    <p><a href="#/">← Back to applications</a></p>
-    <h1>${esc(a.candidate_name)} <span class="muted" style="font-weight:400">· ${esc(a.reference)}</span></h1>
-    <div class="card"><h2>Progress — ${a.progress.percent}%</h2>${stepsHtml(a.progress)}
-      ${canEdit ? `<form id="stage" class="row" style="margin-top:16px">
-        <button type="button" class="secondary" id="prev">← Previous</button>
-        <div><label>Move to step</label><select name="stage_id">${stageOptions}</select></div>
-        <div style="flex:1"><label>Comment (sent to concerned parties)</label><input name="comment" placeholder="Optional"></div>
-        <button>Update status</button><button type="button" id="next">Next step →</button></form>` : ''}
+    <a class="back" href="#/">← Applications</a>
+    <div class="detail-head">
+      <div class="avatar lg">${esc(initials(a.candidate_name))}</div>
+      <div><h1>${esc(a.candidate_name)}</h1><p class="muted">${esc(a.profession)} · ${esc(a.nationality)} · <span class="ref">${esc(a.reference)}</span></p></div>
+    </div>
+    <div class="card"><div class="progress-head"><h2>Progress</h2><span class="pill ${a.progress.percent === 100 ? 'ok' : 'gold'}">${a.progress.percent}%</span></div>
+      <div class="bar big"><i style="width:${a.progress.percent}%"></i></div>
+      ${stepsHtml(a.progress)}
+      ${canEdit ? `<form id="stage" class="stage-form">
+        <div class="stage-quick"><button type="button" class="secondary" id="prev">← Previous</button><button type="button" class="gold" id="next">Next step →</button></div>
+        <div class="stage-fields">
+          <div><label>Move to step</label><select name="stage_id">${stageOptions}</select></div>
+          <div class="grow"><label>Comment (sent to concerned parties)</label><input name="comment" placeholder="Optional"></div>
+          <button>Update status</button>
+        </div></form>` : ''}
     </div>
     <div class="grid">
       <div class="card"><h2>Details</h2>
@@ -230,16 +324,16 @@ async function viewApplication(id) {
       <div class="card"><h2>History</h2><ul class="timeline">${a.history.map((h) => `<li><b>${esc(h.to_stage || '-')}</b>${h.from_stage ? ` <span class="muted">from ${esc(h.from_stage)}</span>` : ''}<br><small class="muted">${fmtDate(h.changed_at)} · ${esc(h.changed_by_name || '')}</small>${h.comment ? `<br>${esc(h.comment)}` : ''}</li>`).join('')}</ul></div>
     </div>
     <div class="card"><h2>Documents</h2>
-      ${canEdit ? `<form id="upload" class="row" style="margin-bottom:14px">
+      ${canEdit ? `<form id="upload" class="row upload-form" style="margin-bottom:14px">
         <div><label>Type</label><select name="doc_type">${DOC_TYPES.map((t) => `<option>${t}</option>`).join('')}</select></div>
         <div><label>Step</label><select name="stage_id">${stageOptions}</select></div>
-        <div style="flex:1"><label>File (PDF, image, Word — max 15 MB)</label><input type="file" name="file" required></div><button>Upload</button></form>` : ''}
-      <table><thead><tr><th>Type</th><th>File</th><th>Step</th><th>Uploaded</th><th></th></tr></thead><tbody>
-      ${a.documents.map((d) => `<tr><td><span class="pill">${esc(d.doc_type)}</span></td><td>${esc(d.original_name)}</td><td>${esc(d.stage_name || '-')}</td><td>${fmtDate(d.uploaded_at)}<br><small class="muted">${esc(d.uploaded_by_name || '')}</small></td>
-        <td><button class="link" data-dl="${d.id}" data-name="${esc(d.original_name)}">Download</button>${canEdit ? ` · <button class="link" data-del="${d.id}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No documents yet</td></tr>'}
+        <div class="grow"><label>File (PDF, image, Word — max 15 MB)</label><input type="file" name="file" required></div><button>Upload</button></form>` : ''}
+      <table class="rtable"><thead><tr><th>Type</th><th>File</th><th>Step</th><th>Uploaded</th><th></th></tr></thead><tbody>
+      ${a.documents.map((d) => `<tr><td data-label="Type"><span class="pill">${esc(d.doc_type)}</span></td><td data-label="File" class="file">${esc(d.original_name)}</td><td data-label="Step">${esc(d.stage_name || '-')}</td><td data-label="Uploaded">${fmtDate(d.uploaded_at)}<br><small class="muted">${esc(d.uploaded_by_name || '')}</small></td>
+        <td class="actions"><button class="link" data-dl="${d.id}" data-name="${esc(d.original_name)}">Download</button>${canEdit ? ` · <button class="link" data-del="${d.id}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No documents yet</td></tr>'}
       </tbody></table></div>
     ${canEdit ? `<div class="card"><h2>Edit details</h2><form id="edit" class="grid">
-      ${['candidate_name', 'profession', 'nationality', 'passport_number', 'arrival_date'].map((f) => `<div><label>${f.replace('_', ' ')}</label><input name="${f}" ${f === 'arrival_date' ? 'type="date"' : ''} value="${esc(a[f] || '')}"></div>`).join('')}
+      ${['candidate_name', 'profession', 'nationality', 'passport_number', 'arrival_date'].map((f) => `<div><label>${f.replace('_', ' ').replace(/^./, (c) => c.toUpperCase())}</label><input name="${f}" ${f === 'arrival_date' ? 'type="date"' : ''} value="${esc(a[f] || '')}"></div>`).join('')}
       <div style="grid-column:1/-1"><label>Notes</label><textarea name="notes">${esc(a.notes || '')}</textarea></div><div><button>Save</button></div></form></div>` : ''}`;
 
   document.querySelectorAll('[data-dl]').forEach((b) => (b.onclick = () => download(b.dataset.dl, b.dataset.name)));
@@ -313,10 +407,10 @@ async function viewUsers() {
       <div><label>Company</label><input name="company"></div>
       <div><label>Initial password * (min. 6 characters)</label><input name="password" required minlength="6"></div>
     </div><button style="margin-top:12px">Create</button></form>
-    <div class="card table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Role</th><th>Company</th>${isAdmin ? '<th>Status</th><th></th>' : ''}</tr></thead><tbody>
-    ${users.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.phone || '-')}</td><td>${ROLE_LABEL[u.role]}</td><td>${esc(u.company || '-')}</td>
-      ${isAdmin ? `<td>${u.id === state.user.id ? '<span class="pill ok">active</span>' : `<span class="pill ${u.active ? 'ok' : ''}">${u.active ? 'active' : 'inactive'}</span> <button class="link" data-toggle="${u.id}" data-active="${u.active}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</td>
-      <td><button class="secondary" data-edit="${u.id}">Edit</button></td>` : ''}</tr>
+    <div class="card table-wrap"><table class="rtable"><thead><tr><th>Name</th><th>Email</th><th>WhatsApp</th><th>Role</th><th>Company</th>${isAdmin ? '<th>Status</th><th></th>' : ''}</tr></thead><tbody>
+    ${users.map((u) => `<tr><td data-label="Name" class="title">${esc(u.name)}</td><td data-label="Email">${esc(u.email)}</td><td data-label="WhatsApp">${esc(u.phone || '-')}</td><td data-label="Role">${ROLE_LABEL[u.role]}</td><td data-label="Company">${esc(u.company || '-')}</td>
+      ${isAdmin ? `<td data-label="Status">${u.id === state.user.id ? '<span class="pill ok">active</span>' : `<span class="pill ${u.active ? 'ok' : ''}">${u.active ? 'active' : 'inactive'}</span> <button class="link" data-toggle="${u.id}" data-active="${u.active}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</td>
+      <td class="actions"><button class="secondary" data-edit="${u.id}">Edit</button></td>` : ''}</tr>
       ${isAdmin ? `<tr class="edit-row" data-editrow="${u.id}" hidden><td colspan="7"><form class="grid" data-editform="${u.id}">
         <div><label>Full name</label><input name="name" required value="${esc(u.name)}"></div>
         <div><label>Email (used to sign in)</label><input name="email" type="email" required value="${esc(u.email)}"></div>
@@ -470,12 +564,16 @@ async function render() {
   const hash = location.hash || '#/';
   document.body.classList.toggle('signed-out', !state.token);
   if (!state.token) {
-    $('#topbar').hidden = true;
+    $('#topbar').hidden = true; $('#tabbar').hidden = true; closeSheet();
     const [p, q] = hash.slice(1).split('?');
     return p === '/forgot' ? viewForgot(new URLSearchParams(q || '')) : viewLogin();
   }
   $('#topbar').hidden = false;
+  closeSheet();
   $('#nav').innerHTML = navLinks();
+  $('#tabbar').innerHTML = tabbarHtml(); $('#tabbar').hidden = false;
+  $('#tab-bell').onclick = openNotifications;
+  $('#tab-more').onclick = openMore;
   $('#who').textContent = `👤 ${state.user.name}`;
   $('#who').classList.toggle('active', hash === '#/profile');
   startStream(); refreshBadge().catch(() => {});
@@ -500,5 +598,7 @@ async function render() {
 
 $('#logout').onclick = logout;
 $('#bell').onclick = openNotifications;
-window.addEventListener('hashchange', render);
+$('#sheet-backdrop').onclick = closeSheet;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
 render();

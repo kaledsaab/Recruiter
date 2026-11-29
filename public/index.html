@@ -2,9 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1b488b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PRIME">
   <title>PRIME · Recruitment Portal</title>
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -14,13 +19,16 @@
     <a class="brand" href="#/"><img src="logo.png" alt="PRIME"><span>Recruitment<br>Portal</span></a>
     <nav id="nav"></nav>
     <div class="right">
-      <button id="bell" class="bell" title="Notifications">🔔<span id="badge" hidden></span></button>
+      <button id="bell" class="bell" title="Notifications" aria-label="Notifications">🔔<span id="badge" hidden></span></button>
       <a id="who" href="#/profile" title="My profile"></a>
       <button id="logout" class="link">Log out</button>
     </div>
   </header>
   <div id="notif-panel" class="panel" hidden></div>
   <main id="view"></main>
+  <nav id="tabbar" class="tabbar" hidden aria-label="Main"></nav>
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+  <div id="sheet" class="sheet" hidden role="dialog" aria-label="Menu"></div>
   <div id="toast" hidden></div>
   <script src="app.js"></script>
 </body>
